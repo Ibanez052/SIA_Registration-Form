@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Event Program — {{ event.name }}{% endblock %}
+{% block main %}
+  <main class="page program">
+    <div class="program-main">
+      <span class="pill">Program &middot; {{ event.date }}</span>
+      <h1>Event Program</h1>
+
+      <div class="about">
+        {% for para in description %}<p>{{ para }}</p>{% endfor %}
+        <h2>What to expect</h2>
+        <ul class="highlights">
+          {% for h in highlights %}<li>{{ h }}</li>{% endfor %}
+        </ul>
+      </div>
+
+      <h2 class="section-title">Schedule</h2>
+      <ol class="schedule">
+        {% for time, title, where in schedule %}
+        <li>
+          <span class="sched-time">{{ time }}</span>
+          <span class="sched-title">{{ title }}</span>
+          <span class="sched-where">{{ where }}</span>
+        </li>
+        {% endfor %}
+      </ol>
+    </div>
+
+    <aside class="details-card">
+      <h2>Event details</h2>
+      <dl class="kv">
+        <div><dt>Date</dt><dd>{{ event.date_short }}</dd></div>
+        <div><dt>Time</dt><dd>{{ event.time }}</dd></div>
+        <div><dt>Venue</dt><dd>{{ event.venue }}</dd></div>
+        <div><dt>Entrance</dt><dd>{{ event.gate }}</dd></div>
+      </dl>
+    </aside>
+  </main>
+{% endblock %}

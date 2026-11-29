@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Staff Console — {{ event.name }}{% endblock %}
+{% block main %}
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <span class="pill">Event Operations &middot; {{ event.gate }}</span>
+        <h1>Staff Console</h1>
+      </div>
+      <p class="page-meta">{{ event.date_short }} &middot; {{ event.venue }}</p>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><span>Registered</span><b>{{ s.registered }}</b></div>
+      <div class="stat"><span>Checked in</span><b>{{ s.checked_in }}</b></div>
+      <div class="stat"><span>Pending</span><b>{{ s.pending }}</b></div>
+      <div class="stat"><span>Duplicate scans</span><b>{{ s.duplicates }}</b></div>
+    </div>
+
+    <div class="console">
+      <section class="terminal">
+        <div>
+          <span class="kicker">Check-in terminal</span>
+          <h2>Launch QR scanner</h2>
+          <p>Verify passes with the camera or a USB scanner and record check-ins in real time.</p>
+        </div>
+        <a class="btn-primary block" href="{{ url_for('scanner') }}">Open scanner &rarr;</a>
+      </section>
+
+      <section class="recent">
+        <div class="recent-head">
+          <h2>Recent check-ins</h2>
+          <a class="text-link small" href="{{ url_for('directory') }}">Full directory</a>
+        </div>
+        {% if recent %}
+        <ul>
+          {% for r in recent %}
+          <li>
+            <span class="muted">{{ r.checked_in_at[11:16] }} &middot; {{ r.participant_id }}</span>
+            <b>{{ r.full_name }}</b>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+          <p class="muted empty">No one has checked in yet.</p>
+        {% endif %}
+      </section>
+    </div>
+  </main>
+{% endblock %}

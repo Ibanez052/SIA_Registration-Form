@@ -1,0 +1,47 @@
+{# The QR pass card, shared by pass.html and find_pass.html. Needs `p`. #}
+<article class="ticket" aria-label="QR admission pass">
+  <div class="ticket-bar">
+    <span>Admit One &bull; {{ event.name }}</span>
+    <span class="ticket-bar-right">{{ event.venue }} &bull; {{ event.gate }}</span>
+  </div>
+  <div class="ticket-main">
+    <div class="ticket-body">
+      <p class="ticket-kicker">Official Delegate Pass</p>
+      <h2>{{ event.name }}</h2>
+      <p class="ticket-when">{{ event.date_short }} &bull; {{ event.time }} &bull; {{ event.gate }}</p>
+      <dl class="kv">
+        <div><dt>Attendee</dt><dd>{{ p.full_name }}</dd></div>
+        <div><dt>Organization</dt><dd>{{ p.organization or '—' }}</dd></div>
+        <div><dt>Email</dt><dd class="link">{{ p.email }}</dd></div>
+        <div><dt>Contact</dt><dd class="mono">{{ p.contact_number or '—' }}</dd></div>
+      </dl>
+    </div>
+  </div>
+  <div class="ticket-stub">
+    <img class="ticket-qr" src="{{ url_for('pass_qr', pid=p.participant_id) }}" alt="QR code for {{ p.participant_id }}" width="170" height="170">
+    <p class="ticket-id">{{ p.participant_id }}</p>
+    {% if p.checked_in %}<span class="badge-ok">Checked in</span>{% endif %}
+  </div>
+</article>
+
+<div class="ticket-actions">
+  <a class="btn-dark" href="{{ url_for('pass_ticket', pid=p.participant_id) }}">Save Ticket (PNG)</a>
+  <button type="button" class="btn-ghost" id="resend" data-pid="{{ p.participant_id }}">Resend to Email</button>
+</div>
+<div id="resend-msg" class="msg" role="status" aria-live="polite"></div>
+
+<script>
+  document.getElementById('resend').addEventListener('click', async (e) => {
+    const btn = e.currentTarget, box = document.getElementById('resend-msg');
+    btn.disabled = true;
+    box.className = 'msg neutral'; box.textContent = 'Sending...';
+    try {
+      const res = await fetch('/api/pass/' + btn.dataset.pid + '/resend', { method: 'POST' });
+      const data = await res.json();
+      box.className = 'msg ' + (data.ok ? 'success' : 'error');
+      box.textContent = data.message;
+    } catch (err) {
+      box.className = 'msg error'; box.textContent = 'Could not reach the server.';
+    } finally { btn.disabled = false; }
+  });
+</script>

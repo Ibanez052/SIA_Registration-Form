@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Digital QR Pass — {{ event.name }}{% endblock %}
+{% block main %}
+  <main class="pass">
+    <div class="pass-left">
+      {% if just_registered %}
+      <div class="confirm">
+        <span class="check" aria-hidden="true">&#10003;</span>
+        <div>
+          <h1>Registration Confirmed — Your QR Pass is Ready</h1>
+          <p>{{ email_note }}</p>
+        </div>
+      </div>
+      {% endif %}
+
+      <section class="summary">
+        <h2>Confirmed Delegate Summary</h2>
+        <dl class="kv">
+          <div><dt>Full Name</dt><dd>{{ p.full_name }}</dd></div>
+          <div><dt>Pass ID</dt><dd class="mono link">{{ p.participant_id }}</dd></div>
+          <div><dt>Organization</dt><dd>{{ p.organization or '—' }}</dd></div>
+          <div><dt>Email</dt><dd>{{ p.email }}</dd></div>
+        </dl>
+      </section>
+      <p class="hint">Keep your Pass ID. You&rsquo;ll need it with your email to open this pass again from <b>Sign in as Attendee</b>.</p>
+    </div>
+
+    <div class="pass-right">
+      {% include "_ticket.html" %}
+    </div>
+  </main>
+{% endblock %}

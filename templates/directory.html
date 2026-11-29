@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Check-In Directory — {{ event.name }}{% endblock %}
+{% block main %}
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <span class="pill">Event Operations &middot; Directory</span>
+        <h1>Check-In Directory</h1>
+      </div>
+      <p class="page-meta">{{ s.checked_in }} of {{ s.registered }} checked in</p>
+    </div>
+
+    <input id="filter" class="search" type="search" placeholder="Search name, pass ID, email or organization" aria-label="Search directory">
+
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr><th>Pass ID</th><th>Name</th><th>Email</th><th>Organization</th><th>Contact</th><th>Status</th><th>Checked in at</th></tr>
+        </thead>
+        <tbody id="rows">
+          {% for r in rows %}
+          <tr>
+            <td class="mono">{{ r.participant_id }}</td>
+            <td><b>{{ r.full_name }}</b></td>
+            <td>{{ r.email }}</td>
+            <td>{{ r.organization or '' }}</td>
+            <td>{{ r.contact_number or '' }}</td>
+            <td>{% if r.checked_in %}<span class="badge-ok">Checked in</span>{% else %}<span class="badge-wait">Pending</span>{% endif %}</td>
+            <td class="muted">{{ (r.checked_in_at or '').replace('T', ' ') }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="muted">No registrations yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.getElementById('filter').addEventListener('input', (e) => {
+    const q = e.target.value.toLowerCase();
+    document.querySelectorAll('#rows tr').forEach(tr => {
+      tr.hidden = q && !tr.textContent.toLowerCase().includes(q);
+    });
+  });
+</script>
+{% endblock %}

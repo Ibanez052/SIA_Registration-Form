@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Find My Pass — {{ event.name }}{% endblock %}
+{% block main %}
+  <main class="find">
+    <section class="find-left">
+      <span class="pill">Step 01 &middot; Find my pass</span>
+      <h1>Your digital pass</h1>
+      <p class="find-intro">Confirm your details to open your own QR pass. Only the pass registered to your account is shown.</p>
+
+      <form id="find-form" class="find-card" novalidate>
+        <div class="field">
+          <label class="mono-label" for="participant_id">Pass ID</label>
+          <input id="participant_id" name="participant_id" placeholder="{{ event.pass_prefix }}001"
+                 value="{{ p.participant_id if p else '' }}" autocomplete="off" required>
+        </div>
+        <div class="field">
+          <label class="mono-label" for="email">Email Address</label>
+          <input id="email" name="email" type="email" autocomplete="email"
+                 value="{{ p.email if p else '' }}" required>
+        </div>
+        <button class="btn-primary full" type="submit">Show my pass &rarr;</button>
+        <div id="find-msg" class="msg" role="alert"></div>
+      </form>
+      <p class="hint">Not registered yet? <a class="text-link" href="{{ url_for('register') }}">Register here</a></p>
+    </section>
+
+    <section class="find-right">
+      {% if p %}
+        <div class="found"><span class="badge-ok">&#10003; Pass found</span> <span class="mono small">{{ p.participant_id }}</span></div>
+        {% include "_ticket.html" %}
+      {% else %}
+        <div class="empty-pass">
+          <p>Your QR pass will appear here after you confirm your Pass ID and email.</p>
+        </div>
+      {% endif %}
+    </section>
+  </main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const form = document.getElementById('find-form');
+  const msg = document.getElementById('find-msg');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!form.checkValidity()) { form.reportValidity(); return; }
+    const res = await fetch('/api/attendee/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.fromEntries(new FormData(form)))
+    });
+    const data = await res.json();
+    if (data.ok) { location.reload(); return; }
+    msg.className = 'msg error';
+    msg.textContent = data.message;
+  });
+</script>
+{% endblock %}

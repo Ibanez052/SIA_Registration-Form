@@ -1,27 +1,7 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Staff On-Site Check-In Terminal — Gate A</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
-  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
-</head>
-<body>
-
-  <header>
-        <a class="brand" href="#welcome"><span class="logo">9T</span> NINE Tech Group Seminar</a>
-        <nav aria-label="Primary">
-            <a href="index.html">Welcome</a>
-            <a href="registration.html">Registration</a>
-            <a href="#qr-pass">QR Pass</a>
-            <a href="scanner.html" aria-current="page">Staff Scanner</a>
-        </nav>
-    </header>
-
+{% extends "base.html" %}
+{% block title %}Staff On-Site Check-In Terminal — {{ event.gate }}{% endblock %}
+{% block head %}<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>{% endblock %}
+{% block main %}
   <main class="scan">
     <h1 class="scan-title">Check-In Scanner</h1>
 
@@ -33,7 +13,7 @@
       <section class="picker" aria-label="Manual entry">
         <h2>Manual / USB scanner</h2>
         <form id="manual-form" class="inline-form">
-          <input id="manual-id" placeholder="e.g. SEM-3F9A1C2B7D" autofocus autocomplete="off" aria-label="Participant ID">
+          <input id="manual-id" placeholder="e.g. {{ event.pass_prefix }}001" autofocus autocomplete="off" aria-label="Pass ID">
           <button type="submit">Check In</button>
         </form>
       </section>
@@ -51,68 +31,69 @@
       </section>
     </div>
   </main>
+{% endblock %}
 
-  <script>
-    const statusBox = document.getElementById('status');
-    const log = document.getElementById('log');
-    const countBox = document.getElementById('count');
+{% block scripts %}
+<script>
+  const statusBox = document.getElementById('status');
+  const log = document.getElementById('log');
+  const countBox = document.getElementById('count');
 
-    let lastCode = null, lastTime = 0;   // ignore the same code re-read within 3s
-    let checkedInCount = 0;
+  let lastCode = null, lastTime = 0;   // ignore the same code re-read within 3s
+  let checkedInCount = 0;
 
-    async function checkIn(id) {
-      id = (id || '').trim();
-      if (!id) return;
-      const now = Date.now();
-      if (id === lastCode && now - lastTime < 3000) return;
-      lastCode = id; lastTime = now;
+  async function checkIn(id) {
+    id = (id || '').trim();
+    if (!id) return;
+    const now = Date.now();
+    if (id === lastCode && now - lastTime < 3000) return;
+    lastCode = id; lastTime = now;
 
-      statusBox.className = 'msg neutral';
-      statusBox.textContent = 'Checking ' + id + '...';
-      try {
-        const res = await fetch('/api/checkin', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ participant_id: id })
-        });
-        const data = await res.json();
-        const kind = data.status || 'invalid';          // success / already / invalid
-        statusBox.textContent = data.message;
-        statusBox.className = 'msg ' + kind;
+    statusBox.className = 'msg neutral';
+    statusBox.textContent = 'Checking ' + id + '...';
+    try {
+      const res = await fetch('/api/checkin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ participant_id: id })
+      });
+      const data = await res.json();
+      const kind = data.status || 'invalid';          // success / already / invalid
+      statusBox.textContent = data.message;
+      statusBox.className = 'msg ' + kind;
 
-        if (kind === 'success') {
-          checkedInCount++;
-          countBox.textContent = checkedInCount + ' checked in this session';
-        }
-
-        const li = document.createElement('li');
-        li.className = kind;
-        li.textContent = new Date().toLocaleTimeString() + ' - ' + data.message;
-        log.prepend(li);
-      } catch (err) {
-        statusBox.textContent = 'Network error: ' + err;
-        statusBox.className = 'msg invalid';
+      if (kind === 'success') {
+        checkedInCount++;
+        countBox.textContent = checkedInCount + ' checked in this session';
       }
-    }
 
-    // Manual input (a USB barcode scanner types the code and presses Enter)
-    document.getElementById('manual-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const input = document.getElementById('manual-id');
-      lastCode = null;               // allow re-submitting the same ID manually
-      checkIn(input.value);
-      input.value = '';
-      input.focus();
-    });
-
-    // Camera scanner (needs http://localhost or https to get camera access)
-    if (window.Html5QrcodeScanner) {
-      const scanner = new Html5QrcodeScanner('reader', { fps: 10, qrbox: 250 }, false);
-      scanner.render((text) => checkIn(text), () => {});
-    } else {
-      document.getElementById('reader').textContent =
-        'Camera library failed to load (offline?). Use the manual box.';
+      const li = document.createElement('li');
+      li.className = kind;
+      li.textContent = new Date().toLocaleTimeString() + ' - ' + data.message;
+      log.prepend(li);
+    } catch (err) {
+      statusBox.textContent = 'Network error: ' + err;
+      statusBox.className = 'msg invalid';
     }
-  </script>
-</body>
-</html>
+  }
+
+  // Manual input (a USB barcode scanner types the code and presses Enter)
+  document.getElementById('manual-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = document.getElementById('manual-id');
+    lastCode = null;               // allow re-submitting the same ID manually
+    checkIn(input.value);
+    input.value = '';
+    input.focus();
+  });
+
+  // Camera scanner (needs http://localhost or https to get camera access)
+  if (window.Html5QrcodeScanner) {
+    const scanner = new Html5QrcodeScanner('reader', { fps: 10, qrbox: 250 }, false);
+    scanner.render((text) => checkIn(text), () => {});
+  } else {
+    document.getElementById('reader').textContent =
+      'Camera library failed to load (offline?). Use the manual box.';
+  }
+</script>
+{% endblock %}

@@ -1,98 +1,95 @@
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Seminar Registration</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
-</head>
-<body>
-
-  <header>
-    <a class="brand" href="#welcome"><span class="logo">9T</span> NINE Tech Group Seminar</a>
-    <nav aria-label="Primary">
-      <a href="index.html" aria-current="page">Welcome</a>
-      <a href="registration.html">Registration</a>
-      <a href="#qr-pass">QR Pass</a>
-      <a href="scanner.html">Staff Scanner</a>
-    </nav>
-  </header>
-
+{% extends "base.html" %}
+{% block main %}
   <main>
     <section>
-      <span class="badge"><i></i> Project No. 3 &bull; Annual Tech &amp; Engineering Symposium</span>
-      <h1>NINE Tech Group Seminar</h1>
+      <span class="badge"><i></i> {{ event.tagline }}</span>
+      <h1>{{ event.name }}</h1>
       <p class="lede">Seamless web registration, instant digital QR pass generation, and real-time on-site check-in verification for participants and event coordinators.</p>
 
       <div class="facts">
-        <span class="chip"><b>Date:</b> November 24, 2026</span>
-        <span class="chip"><b>Time:</b> 9:00 AM – 4:00 PM</span>
-        <span class="chip"><b>Venue:</b> Main Auditorium &bull; Gate A</span>
-      </div>
-
-      <p class="roster-label">REGISTERED SEMINAR ROSTER (5 DELEGATES)</p>
-      <div class="roster">
-        <span class="chip dark">Ivan Josh Maguillo</span>
-        <span class="chip">Albrecht Jhon Tan</span>
-        <span class="chip">Arvin Rovic Gorgonio</span>
-        <span class="chip">Danly Reyes</span>
-        <span class="chip">Ian Paulo Gilera</span>
+        <span class="chip"><b>Date:</b> {{ event.date }}</span>
+        <span class="chip"><b>Time:</b> {{ event.time }}</span>
+        <span class="chip"><b>Venue:</b> {{ event.venue }} &bull; {{ event.gate }}</span>
       </div>
     </section>
 
     <section class="portals" aria-label="Sign in">
-      <a class="card attendee" href="#registration">
+      <a class="card attendee" href="{{ url_for('attendee') }}">
         <span class="tag">Attendee Portal</span>
         <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
         <h2>Sign in as Attendee</h2>
-        <p>Complete your registration details to generate your personalized QR admission pass, download as PNG, or resend via email.</p>
+        <p>Confirm your Pass ID and email to open your personalized QR admission pass, download it as PNG, or resend it via email.</p>
       </a>
-      <a class="card staff" href="#staff-scanner">
+
+      <a class="card staff" href="{{ url_for('staff_dashboard') if is_staff else '#staff' }}" id="staff-card">
         <span class="tag">Event Operations</span>
         <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
         <h2>Sign in as Staff</h2>
-        <p>Launch the on-site QR code scanner to verify passes, simulate scan outcomes, and manage the live check-in directory.</p>
+        <p>Launch the on-site QR code scanner to verify passes and manage the live check-in directory.</p>
+      </a>
+
+      <a class="register-cta" href="{{ url_for('register') }}">
+        <span>
+          <b>New attendee?</b>
+          Don&rsquo;t have a pass yet? Register in under a minute.
+        </span>
+        <span class="register-link">Register here &rarr;</span>
       </a>
     </section>
   </main>
 
-  <script>
-    const form = document.getElementById('reg-form');
-    const result = document.getElementById('result');
+  <!-- Staff PIN prompt -->
+  <dialog id="staff-dialog" class="modal" aria-labelledby="staff-title">
+    <form id="staff-form" method="dialog">
+      <span class="tag">Event Operations</span>
+      <h2 id="staff-title">Staff sign in</h2>
+      <p>Enter the staff access PIN shared by the organizers.</p>
+      <div class="field">
+        <label for="pin">Staff Access PIN</label>
+        <input id="pin" name="pin" type="password" autocomplete="current-password" required>
+      </div>
+      <div id="staff-msg" class="msg" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-ghost" id="staff-cancel">Cancel</button>
+        <button type="submit" class="btn-primary">Sign in &rarr;</button>
+      </div>
+    </form>
+  </dialog>
+{% endblock %}
 
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const payload = Object.fromEntries(new FormData(form));
-      result.className = 'msg neutral';
-      result.textContent = 'Submitting...';
+{% block scripts %}
+<script>
+  const dialog = document.getElementById('staff-dialog');
+  const staffForm = document.getElementById('staff-form');
+  const staffMsg = document.getElementById('staff-msg');
+  const isStaff = {{ 'true' if is_staff else 'false' }};
 
-      const res = await fetch('/api/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
+  function openStaff() {
+    staffMsg.className = 'msg'; staffMsg.textContent = '';
+    staffForm.reset();
+    dialog.showModal();
+  }
 
-      if (!data.ok) {
-        result.className = 'msg error';
-        result.innerHTML = '<b>Error:</b> ' + data.message;
-        return;
-      }
+  document.getElementById('staff-card').addEventListener('click', (e) => {
+    if (isStaff) return;           // already signed in: follow the link
+    e.preventDefault();
+    openStaff();
+  });
+  document.getElementById('staff-cancel').addEventListener('click', () => dialog.close());
 
-      let html = '<b>' + data.message + '</b>'
-               + '<p>Participant ID: <code>' + data.participant_id + '</code></p>'
-               + '<p>' + data.email_note + '</p>';
-      if (data.qr_url) {   // only present in MOCK_EMAIL mode
-        html += '<a href="' + data.qr_url + '" target="_blank">Open QR code</a>'
-              + '<img class="qr" src="' + data.qr_url + '" alt="QR code" width="200">';
-      }
-      result.className = 'msg success';
-      result.innerHTML = html;
-      form.reset();
+  staffForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch('/api/staff/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: document.getElementById('pin').value })
     });
-  </script>
-</body>
-</html>
+    const data = await res.json();
+    if (data.ok) { location.href = data.redirect; return; }
+    staffMsg.className = 'msg error';
+    staffMsg.textContent = data.message;
+  });
+
+  {% if open_staff and not is_staff %}openStaff();{% endif %}
+</script>
+{% endblock %}

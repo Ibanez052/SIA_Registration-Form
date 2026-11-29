@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Support — {{ event.name }}{% endblock %}
+{% block main %}
+  <main class="page">
+    <span class="pill">Support</span>
+    <h1>How can we help?</h1>
+
+    <input id="faq-search" class="search" type="search" placeholder="Search questions, e.g. &ldquo;resend pass&rdquo;" aria-label="Search questions">
+
+    <div class="contact-cards">
+      <a class="contact" href="mailto:{{ event.support_email }}">
+        <span class="kicker">Email</span>
+        <b>{{ event.support_email }}</b>
+        <p>Replies within one business day.</p>
+      </a>
+      <div class="contact">
+        <span class="kicker">On-site</span>
+        <b>Help Desk &middot; {{ event.gate }}</b>
+        <p>Open from {{ event.help_desk_opens }} on event day.</p>
+      </div>
+      <a class="contact" href="{{ url_for('attendee') }}">
+        <span class="kicker">Pass issues</span>
+        <b>Resend or re-issue</b>
+        <p>Use Find My Pass to resend your QR.</p>
+      </a>
+    </div>
+
+    <h2 class="section-title">Frequently asked questions</h2>
+    <div class="faqs" id="faqs">
+      {% for q, a in faqs %}
+      <details class="faq">
+        <summary>{{ q }}</summary>
+        <p>{{ a }}</p>
+      </details>
+      {% endfor %}
+    </div>
+    <p id="no-results" class="muted" hidden>No questions match your search. Email {{ event.support_email }} and we&rsquo;ll help.</p>
+  </main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const faqs = document.querySelectorAll('.faq');
+  const none = document.getElementById('no-results');
+  document.getElementById('faq-search').addEventListener('input', (e) => {
+    const words = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+    let shown = 0;
+    faqs.forEach(f => {
+      const text = f.textContent.toLowerCase();
+      const match = words.every(w => text.includes(w));
+      f.hidden = !match;
+      f.open = words.length > 0 && match;
+      if (match) shown++;
+    });
+    none.hidden = shown > 0;
+  });
+</script>
+{% endblock %}

@@ -11,6 +11,13 @@
         <span class="chip"><b>Time:</b> {{ event.time }}</span>
         <span class="chip"><b>Venue:</b> {{ event.venue }} &bull; {{ event.gate }}</span>
       </div>
+
+      <p class="roster-label">REGISTERED SEMINAR ROSTER ({{ roster|length }} DELEGATES)</p>
+      <div class="roster">
+        {% for name in roster %}
+          <span class="chip {{ 'dark' if loop.first }}">{{ name }}</span>
+        {% endfor %}
+      </div>
     </section>
 
     <section class="portals" aria-label="Sign in">

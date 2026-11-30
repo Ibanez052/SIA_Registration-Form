@@ -7,6 +7,7 @@ Run:
 Then open http://127.0.0.1:5000
 
 Settings come from environment variables (see README.md):
+    DATABASE_URL (optional) Postgres URL. Required on Vercel. If unset, uses local SQLite.
     MOCK_EMAIL   (default True)  print emails to the console + save to outbox/
     STAFF_PIN    (default admin123)
     SECRET_KEY   (set this to any long random string for real use)
@@ -15,7 +16,7 @@ Settings come from environment variables (see README.md):
 import os
 import sqlite3
 import smtplib
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from functools import wraps
 from io import BytesIO
@@ -28,9 +29,18 @@ from PIL import Image, ImageDraw, ImageFont
 from content import EVENT, FAQS, PROGRAM_DESCRIPTION, PROGRAM_HIGHLIGHTS, ROSTER, SCHEDULE
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+# Postgres on Vercel (the Neon integration sets DATABASE_URL / POSTGRES_URL); SQLite locally.
+DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL")
 DB_PATH = os.environ.get("DB_PATH", os.path.join(BASE_DIR, "seminar.db"))
-QR_DIR = os.path.join(BASE_DIR, "qrcodes")      # private: served only to the pass owner / staff
-OUTBOX_DIR = os.path.join(BASE_DIR, "outbox")   # mock emails are saved here as .eml files
+OUTBOX_DIR = os.path.join(BASE_DIR, "outbox")   # mock emails are saved here as .eml files (local only)
+FONT_DIR = os.path.join(BASE_DIR, "fonts")      # bundled so the ticket PNG looks the same everywhere
+# Vercel servers run on UTC; show times in Philippine time (UTC+8) by default.
+LOCAL_TZ = timezone(timedelta(hours=float(os.environ.get("TZ_OFFSET_HOURS", "8"))))
+
+if ON_VERCEL and not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL is not set. Connect a Postgres database (e.g. Neon) "
+                       "in the Vercel dashboard: Storage -> Create Database.")
 
 MOCK_EMAIL = os.environ.get("MOCK_EMAIL", "True").lower() in ("1", "true", "yes")
 SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com")
@@ -40,7 +50,9 @@ SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")  # Gmail: use an App Passwor
 SMTP_FROM = os.environ.get("SMTP_FROM", SMTP_USER)
 STAFF_PIN = os.environ.get("STAFF_PIN", "admin123")
 
-app = Flask(__name__)
+# Static files live in public/static so Vercel serves them from its CDN;
+# Flask serves the same folder at /static when you run it locally.
+app = Flask(__name__, static_folder="public/static", static_url_path="/static")
 app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")
 
 
@@ -52,10 +64,30 @@ def inject_globals():
 
 
 # ---------------------------------------------------------------- database
+# Small helper layer so the same queries run on SQLite (local) and Postgres (Vercel).
+# Write SQL with "?" placeholders; they're converted to "%s" for Postgres.
+if DATABASE_URL:
+    import psycopg
+    from psycopg.rows import dict_row
+    IntegrityError = psycopg.IntegrityError
+    PK = "SERIAL PRIMARY KEY"
+else:
+    IntegrityError = sqlite3.IntegrityError
+    PK = "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+
+def _connect():
+    if DATABASE_URL:
+        return psycopg.connect(DATABASE_URL, autocommit=True, row_factory=dict_row,
+                               connect_timeout=10)
+    conn = sqlite3.connect(DB_PATH, isolation_level=None)  # autocommit, like Postgres above
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(DB_PATH)
-        g.db.row_factory = sqlite3.Row
+        g.db = _connect()
     return g.db
 
 
@@ -66,13 +98,28 @@ def close_db(_exc):
         db.close()
 
 
+def _sql(sql):
+    return sql.replace("?", "%s") if DATABASE_URL else sql
+
+
+def query(sql, params=(), one=False):
+    """Run a SELECT; returns a list of dicts (or one dict / None with one=True)."""
+    rows = [dict(r) for r in get_db().execute(_sql(sql), params).fetchall()]
+    return (rows[0] if rows else None) if one else rows
+
+
+def execute(sql, params=()):
+    """Run INSERT/UPDATE; returns the number of rows changed."""
+    return get_db().execute(_sql(sql), params).rowcount
+
+
 def init_db():
-    os.makedirs(QR_DIR, exist_ok=True)
-    with sqlite3.connect(DB_PATH) as db:
-        db.execute(
-            """
+    conn = _connect()
+    try:
+        conn.execute(
+            f"""
             CREATE TABLE IF NOT EXISTS participants (
-                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                id              {PK},
                 participant_id  TEXT UNIQUE NOT NULL,
                 full_name       TEXT NOT NULL,
                 email           TEXT UNIQUE NOT NULL,
@@ -86,50 +133,50 @@ def init_db():
             """
         )
         # every scan attempt, so the dashboard can count duplicate scans
-        db.execute(
-            """
+        conn.execute(
+            f"""
             CREATE TABLE IF NOT EXISTS scan_log (
-                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                id              {PK},
                 participant_id  TEXT,
                 status          TEXT NOT NULL,   -- success / already / invalid
                 scanned_at      TEXT NOT NULL
             )
             """
         )
+    finally:
+        conn.close()
 
 
 def find_participant(pid):
-    return get_db().execute(
-        "SELECT * FROM participants WHERE participant_id = ?", (pid.strip().upper(),)
-    ).fetchone()
+    return query("SELECT * FROM participants WHERE participant_id = ?",
+                 (pid.strip().upper(),), one=True)
 
 
 def next_pass_id():
     """NTG-2026-001, NTG-2026-002, ... based on the highest number used so far."""
     prefix = EVENT["pass_prefix"]
-    rows = get_db().execute(
-        "SELECT participant_id FROM participants WHERE participant_id LIKE ?", (prefix + "%",)
-    ).fetchall()
-    nums = [int(r[0][len(prefix):]) for r in rows if r[0][len(prefix):].isdigit()]
+    rows = query("SELECT participant_id FROM participants WHERE participant_id LIKE ?",
+                 (prefix + "%",))
+    ids = [r["participant_id"][len(prefix):] for r in rows]
+    nums = [int(n) for n in ids if n.isdigit()]
     return f"{prefix}{(max(nums) + 1 if nums else 1):03d}"
 
 
 def now_iso():
-    return datetime.now().isoformat(timespec="seconds")
+    return datetime.now(LOCAL_TZ).replace(tzinfo=None).isoformat(timespec="seconds")
 
 
 # ---------------------------------------------------------------- QR + ticket image
-def qr_file(pid):
-    """Path to the participant's QR PNG; (re)generates it if missing."""
-    path = os.path.join(QR_DIR, f"{pid}.png")
-    if not os.path.exists(path):
-        img = qrcode.make(pid, border=2)
-        img.save(path)
-    return path
+def qr_png(pid):
+    """QR code PNG bytes for a Pass ID. Made in memory (Vercel can't save files)."""
+    buf = BytesIO()
+    qrcode.make(pid, border=2).save(buf, "PNG")
+    return buf.getvalue()
 
 
 def _font(size, bold=False):
-    names = (["arialbd.ttf", "DejaVuSans-Bold.ttf"] if bold else ["arial.ttf", "DejaVuSans.ttf"])
+    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    names = [os.path.join(FONT_DIR, name), name]
     for name in names:
         try:
             return ImageFont.truetype(name, size)
@@ -167,7 +214,7 @@ def ticket_png(p):
     for y in range(64, H, 14):  # dashed tear line
         d.line([(784, y), (784, y + 7)], fill=line, width=2)
 
-    qr = Image.open(qr_file(p["participant_id"])).convert("RGB").resize((240, 240), Image.NEAREST)
+    qr = Image.open(BytesIO(qr_png(p["participant_id"]))).convert("RGB").resize((240, 240), Image.NEAREST)
     img.paste(qr, (824, 110))
     pid_font = _font(22, True)
     d.text((944 - d.textlength(p["participant_id"], font=pid_font) / 2, 370),
@@ -209,16 +256,17 @@ def send_ticket_email(p):
 </div>""",
         subtype="html",
     )
-    with open(qr_file(pid), "rb") as f:
-        msg.get_payload()[1].add_related(f.read(), maintype="image", subtype="png", cid="<qrpass>")
+    msg.get_payload()[1].add_related(qr_png(pid), maintype="image", subtype="png", cid="<qrpass>")
     msg.add_attachment(ticket_png(p), maintype="image", subtype="png", filename=f"{pid}-ticket.png")
 
     if MOCK_EMAIL:
+        print(f"\n[MOCK EMAIL] to={email} | subject={msg['Subject']}\n")
+        if ON_VERCEL:  # can't save files there; check the Vercel logs instead
+            return False, f"Mock email mode: the email to {email} was not sent (MOCK_EMAIL is on)."
         os.makedirs(OUTBOX_DIR, exist_ok=True)
         eml = os.path.join(OUTBOX_DIR, f"{pid}-{datetime.now():%Y%m%d-%H%M%S-%f}.eml")
         with open(eml, "wb") as f:
             f.write(bytes(msg))
-        print(f"\n[MOCK EMAIL] to={email} | subject={msg['Subject']} | saved={eml}\n")
         return False, f"Mock email mode: the email to {email} was saved in the outbox folder."
 
     try:
@@ -304,7 +352,7 @@ def pass_page(pid):
 def pass_qr(pid):
     if not can_view_pass(pid) or not find_participant(pid):
         abort(404)
-    return send_file(qr_file(pid.upper()), mimetype="image/png")
+    return send_file(BytesIO(qr_png(pid.upper())), mimetype="image/png")
 
 
 @app.route("/pass/<pid>/ticket.png")
@@ -329,22 +377,23 @@ def api_register():
     if "@" not in email or "." not in email.split("@")[-1]:
         return jsonify(ok=False, message="Please enter a valid email address."), 400
 
-    db = get_db()
-    if db.execute("SELECT 1 FROM participants WHERE email = ?", (email,)).fetchone():
+    if query("SELECT 1 AS found FROM participants WHERE email = ?", (email,), one=True):
         return jsonify(ok=False, message="This email is already registered. "
                        "Use “Sign in as Attendee” to open your pass."), 409
 
     for _ in range(5):  # retry if two people register at the same moment
         pid = next_pass_id()
         try:
-            db.execute(
+            execute(
                 """INSERT INTO participants (participant_id, full_name, email, organization,
                    contact_number, qr_path, registered_at) VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (pid, full_name, email, organization, contact, qr_file(pid), now_iso()),
+                (pid, full_name, email, organization, contact, "", now_iso()),
             )
-            db.commit()
             break
-        except sqlite3.IntegrityError:
+        except IntegrityError:
+            # same Pass ID taken a moment ago, or the same email submitted twice
+            if query("SELECT 1 AS found FROM participants WHERE email = ?", (email,), one=True):
+                return jsonify(ok=False, message="This email is already registered."), 409
             continue
     else:
         return jsonify(ok=False, message="Please try again."), 500
@@ -389,20 +438,21 @@ def api_staff_login():
 
 
 def stats():
-    db = get_db()
-    total = db.execute("SELECT COUNT(*) FROM participants").fetchone()[0]
-    checked = db.execute("SELECT COUNT(*) FROM participants WHERE checked_in = 1").fetchone()[0]
-    dupes = db.execute("SELECT COUNT(*) FROM scan_log WHERE status = 'already'").fetchone()[0]
+    def count(sql):
+        return int(query(sql, one=True)["n"])
+    total = count("SELECT COUNT(*) AS n FROM participants")
+    checked = count("SELECT COUNT(*) AS n FROM participants WHERE checked_in = 1")
+    dupes = count("SELECT COUNT(*) AS n FROM scan_log WHERE status = 'already'")
     return dict(registered=total, checked_in=checked, pending=total - checked, duplicates=dupes)
 
 
 @app.route("/staff")
 @staff_required
 def staff_dashboard():
-    recent = get_db().execute(
+    recent = query(
         "SELECT participant_id, full_name, checked_in_at FROM participants "
         "WHERE checked_in = 1 ORDER BY checked_in_at DESC LIMIT 8"
-    ).fetchall()
+    )
     return render_template("staff.html", s=stats(), recent=recent)
 
 
@@ -415,7 +465,7 @@ def scanner():
 @app.route("/directory")
 @staff_required
 def directory():
-    rows = get_db().execute("SELECT * FROM participants ORDER BY participant_id").fetchall()
+    rows = query("SELECT * FROM participants ORDER BY participant_id")
     return render_template("directory.html", rows=rows, s=stats())
 
 
@@ -432,13 +482,11 @@ def api_checkin():
     if not pid:
         return jsonify(status="invalid", message="No ID provided."), 400
 
-    db = get_db()
     row = find_participant(pid)
 
     def log(status):
-        db.execute("INSERT INTO scan_log (participant_id, status, scanned_at) VALUES (?, ?, ?)",
-                   (pid, status, now_iso()))
-        db.commit()
+        execute("INSERT INTO scan_log (participant_id, status, scanned_at) VALUES (?, ?, ?)",
+                (pid, status, now_iso()))
 
     if row is None:
         log("invalid")
@@ -446,10 +494,9 @@ def api_checkin():
 
     now = now_iso()
     # WHERE checked_in = 0 stops two scanners checking in the same pass twice
-    cur = db.execute("UPDATE participants SET checked_in = 1, checked_in_at = ? "
-                     "WHERE participant_id = ? AND checked_in = 0", (now, pid))
-    db.commit()
-    if cur.rowcount == 0:
+    changed = execute("UPDATE participants SET checked_in = 1, checked_in_at = ? "
+                      "WHERE participant_id = ? AND checked_in = 0", (now, pid))
+    if changed == 0:
         row = find_participant(pid)
         log("already")
         at = (row["checked_in_at"] or "").replace("T", " ")
@@ -464,11 +511,11 @@ def api_checkin():
 @app.route("/api/participants")
 @staff_required
 def api_participants():
-    rows = get_db().execute(
+    rows = query(
         "SELECT participant_id, full_name, email, organization, contact_number, "
         "registered_at, checked_in, checked_in_at FROM participants ORDER BY participant_id"
-    ).fetchall()
-    return jsonify([dict(r) for r in rows])
+    )
+    return jsonify(rows)
 
 
 init_db()

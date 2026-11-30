@@ -27,15 +27,15 @@ Open http://127.0.0.1:5000. The terminal prints the staff PIN (default `admin123
 | `/scanner` | Staff | Webcam QR scanner + manual / USB-scanner box |
 | `/directory` | Staff | Searchable list of all participants and their check-in status |
 
-Attendees can only see their own pass. Staff pages need the PIN. QR images are kept in the
-private `qrcodes/` folder (not `static/`) so nobody can open someone else's QR by guessing a URL.
+Attendees can only see their own pass. Staff pages need the PIN. QR images are generated
+on request and only shown to the pass owner or staff, so nobody can open someone else's QR by guessing a URL.
 
 ## Editing content
 
 Event details, the welcome-page roster, the program description, the schedule and the FAQ
 answers all live in **`content.py`**, so you can change them without touching HTML.
 
-Layout is in `templates/` (all pages extend `base.html`); styles are in `static/styles.css`.
+Layout is in `templates/` (all pages extend `base.html`); styles are in `public/static/styles.css`.
 
 ## Email
 
@@ -58,7 +58,7 @@ MOCK_EMAIL=False SMTP_USER=yourgroup@gmail.com SMTP_PASSWORD="your app password"
 ```
 
 Other settings: `STAFF_PIN` (default `admin123`), `SECRET_KEY` (set any long random string
-before a real event), `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `DB_PATH`, `PORT`.
+before a real event), `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `DATABASE_URL`, `DB_PATH`, `PORT`, `TZ_OFFSET_HOURS`.
 
 ## API
 
@@ -71,6 +71,29 @@ before a real event), `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `DB_PATH`, `PORT`.
 | POST | `/api/checkin` | `participant_id` (staff) → `status`: `success` / `already` / `invalid` |
 | GET | `/api/participants` | – (staff) |
 
+## Deploy to Vercel
+
+On your laptop the app uses SQLite (`seminar.db`). Vercel can't keep files, so there it
+uses a Postgres database instead. The code switches automatically when `DATABASE_URL` is set.
+
+1. Push this project to GitHub (the `venv/` folder and `seminar.db` are ignored).
+2. On vercel.com: **Add New → Project → Import** your repo. Leave the build settings as they are.
+3. In the project: **Storage → Create Database → Neon (Postgres)** and connect it to the project.
+   This adds `DATABASE_URL` for you.
+4. **Settings → Environment Variables**, add:
+   `MOCK_EMAIL=False`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `STAFF_PIN`, `SECRET_KEY`
+5. **Deployments → Redeploy** so the new variables are used.
+
+Tables are created automatically on the first request. To see errors, open the project's **Logs** tab.
+
+Notes:
+- Static files are in `public/static/` so Vercel serves them from its CDN.
+- QR codes and ticket PNGs are generated in memory; nothing is written to disk on Vercel.
+- Times are shown in Philippine time (UTC+8). Change with `TZ_OFFSET_HOURS`.
+- `fonts/` holds the DejaVu fonts used to draw the ticket PNG (license included).
+
 ## Reset
 
-Delete `seminar.db`, and the `qrcodes/` and `outbox/` folders.
+Locally: delete `seminar.db` and the `outbox/` folder.
+On Vercel: in the Neon dashboard's SQL editor, run `DROP TABLE participants, scan_log;`
+(they're recreated on the next visit).

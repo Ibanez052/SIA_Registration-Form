@@ -274,7 +274,8 @@ def send_ticket_email(p):
             server.starttls()
             server.login(SMTP_USER, SMTP_PASSWORD)
             server.send_message(msg)
-        return True, f"A copy has been sent to {email}"
+        return True, (f"A copy has been sent to {email}. Don\u2019t see it in a few minutes? "
+                      "Check your Spam or Promotions folder and mark it \u201cNot spam\u201d.")
     except Exception as exc:  # keep the registration even if email fails
         app.logger.error("Email failed: %s", exc)
         return False, f"Your pass is ready, but the email could not be sent ({exc})."
@@ -523,3 +524,4 @@ init_db()
 if __name__ == "__main__":
     print(f"MOCK_EMAIL = {MOCK_EMAIL}   |   Staff PIN = {STAFF_PIN}")
     app.run(debug=True, host="0.0.0.0", port=int(os.environ.get("PORT", "5000")))
+    
